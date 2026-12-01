@@ -1,0 +1,38 @@
+name: Takedown (2026-11-30 23:50 KST)
+on:
+  schedule:
+    - cron: '*/5 14-15 30 11 *'   # 2026-11-30 14:00~15:55 UTC 사이 5분마다, 14:50 UTC(23:50 KST) 이후에만 실행
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  takedown:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 시각 확인
+        id: guard
+        run: |
+          now=$(date -u +%s); end=$(date -u -d '2026-11-30T14:50:00Z' +%s)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$now" -ge "$end" ]; then echo "go=true" >> "$GITHUB_OUTPUT"; else echo "go=false" >> "$GITHUB_OUTPUT"; echo "종료 시각 전 → 건너뜀"; fi
+      - name: Pages 사이트 삭제
+        if: steps.guard.outputs.go == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X DELETE "repos/${{ github.repository }}/pages" && echo "Pages 삭제 완료" || echo "이미 삭제됨 또는 실패"
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.go == 'true'
+      - name: 저장소에서 화면 파일 제거
+        if: steps.guard.outputs.go == 'true'
+        run: |
+          if [ ! -f index.html ]; then echo "이미 제거됨"; exit 0; fi
+          git config user.name "github-actions"; git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan closed
+          git rm -rf --cached . > /dev/null
+          rm -f index.html .nojekyll
+          printf '# 운영 종료\n\n2026. 11. 30.(월) 23:50 운영 종료\n' > README.md
+          git add README.md .github .gitignore
+          git commit -m "[closed] 운영 종료 [skip ci]"
+          git push -f origin closed:main
